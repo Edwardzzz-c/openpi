@@ -54,6 +54,10 @@ dev = [
     "matplotlib>=3.10.0",
     "pynvml>=12.0.0",
 ]
+# mme (mini_manipulation_env): its policy server runs in this env and speaks ZMQ (mme.comm).
+mme = [
+    "pyzmq>=26",
+]
 rlds = [
     # NOTE: tensorflow-cpu 2.15.0 only ships cp311 wheels on PyPI.
     # Use `uv venv --python 3.11` before `uv sync --group rlds`.
@@ -63,6 +67,8 @@ rlds = [
 ]
 
 [tool.uv]
+# mme is a default group so `uv run` (which re-syncs) never drops pyzmq.
+default-groups = ["dev", "mme"]
 override-dependencies = ["ml-dtypes==0.4.1", "tensorstore==0.1.74"]
 
 [tool.uv.sources]
