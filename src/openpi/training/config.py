@@ -20,6 +20,7 @@ import openpi.models.tokenizer as _tokenizer
 import openpi.policies.aloha_policy as aloha_policy
 import openpi.policies.droid_policy as droid_policy
 import openpi.policies.libero_policy as libero_policy
+import openpi.policies.mme_policy as mme_policy
 import openpi.shared.download as _download
 import openpi.shared.normalize as _normalize
 import openpi.training.droid_rlds_dataset as droid_rlds_dataset
@@ -275,6 +276,30 @@ class LeRobotAlohaDataConfig(DataConfigFactory):
             data_transforms=data_transforms,
             model_transforms=model_transforms,
             action_sequence_keys=self.action_sequence_keys,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class LeRobotMmeDataConfig(DataConfigFactory):
+    """mme (mini_manipulation_env) demos, as scripts/mme/convert_mme_to_lerobot.py exports them: an
+    xArm 7 in joint space and a DITTO 7-DoF hand (policies/mme_policy.py). The frames already carry
+    the keys MmeInputs reads, so there is no repack; the prompt is each frame's task. One config per
+    dataset (``repo_id``): serving finds the checkpoint's norm stats by it."""
+
+    @override
+    def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
+        data_transforms = _transforms.Group(
+            inputs=[mme_policy.MmeInputs(model_type=model_config.model_type)],
+            outputs=[mme_policy.MmeOutputs()],
+        ).push(
+            inputs=[_transforms.DeltaActions(mme_policy.DELTA_ACTION_MASK)],
+            outputs=[_transforms.AbsoluteActions(mme_policy.DELTA_ACTION_MASK)],
+        )
+        return dataclasses.replace(
+            self.create_base_config(assets_dirs, model_config),
+            data_transforms=data_transforms,
+            model_transforms=ModelTransformFactory()(model_config),
+            prompt_from_task=True,
         )
 
 
@@ -963,6 +988,40 @@ _CONFIGS = [
         num_train_steps=10,
         overwrite=True,
         exp_name="debug_pi05",
+        wandb_enabled=False,
+    ),
+    #
+    # mme (mini_manipulation_env): an xArm 7 in joint space and a DITTO hand.
+    #
+    TrainConfig(
+        # pi0.5's architecture and code path at dummy size, on fake-rig demos: the export -> train
+        # -> serve plumbing, end to end, with no weights to download and a checkpoint of a few MB.
+        name="pi05_mme_debug",
+        model=pi0_config.Pi0Config(pi05=True, paligemma_variant="dummy", action_expert_variant="dummy"),
+        data=LeRobotMmeDataConfig(repo_id="mme/fake_gello"),
+        batch_size=2,
+        num_train_steps=20,
+        exp_name="fake_gello",
+        overwrite=True,
+        wandb_enabled=False,
+    ),
+    TrainConfig(
+        # pi0.5 LoRA from pi05_base, as openpi's pi0 low-memory fine-tunes (openpi ships no pi0.5
+        # LoRA config). On the fake-rig demos: the real size's memory, speed and serving, not a
+        # policy. A real task copies this with its own name and repo_id.
+        name="pi05_mme_lora_fake_gello",
+        model=pi0_config.Pi0Config(
+            pi05=True, paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
+        ),
+        data=LeRobotMmeDataConfig(repo_id="mme/fake_gello"),
+        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True, paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
+        ).get_freeze_filter(),
+        ema_decay=None,
+        num_train_steps=100,
+        exp_name="fake_gello",
+        overwrite=True,
         wandb_enabled=False,
     ),
     # RoboArena & PolaRiS configs.
