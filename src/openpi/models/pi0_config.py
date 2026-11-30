@@ -32,6 +32,17 @@ class Pi0Config(_model.BaseModelConfig):
     # This config option is not used directly by the model, but it is read by the ModelTransformFactory.
     discrete_state_input: bool = None  # type: ignore
 
+    # Training-time real-time chunking (arXiv 2512.05964, models/rtc.py). Each training sample's
+    # first d actions are given to the model clean and only the rest are learned, d drawn from
+    # 0..rtc_max_delay (both included), so `sample_actions(..., action_prefix, delay)` continues
+    # the up to rtc_max_delay actions the robot is already committed to. 0: off. No parameter is
+    # added, so a base checkpoint trained without it loads and fine-tunes with it.
+    rtc_max_delay: int = 0
+    # "exponential": P(d) ~ exp(-d / rtc_delay_temperature), as the paper's reference code;
+    # "uniform": every delay equally often, as its real-robot runs.
+    rtc_delay_distribution: str = "exponential"
+    rtc_delay_temperature: float = 1.0
+
     pytorch_compile_mode: str | None = "max-autotune"
 
     def __post_init__(self):
@@ -39,6 +50,15 @@ class Pi0Config(_model.BaseModelConfig):
             object.__setattr__(self, "max_token_len", 200 if self.pi05 else 48)
         if self.discrete_state_input is None:
             object.__setattr__(self, "discrete_state_input", self.pi05)
+        if not 0 <= self.rtc_max_delay < self.action_horizon:
+            raise ValueError(
+                f"rtc_max_delay {self.rtc_max_delay} must be at least 0 and below the action horizon "
+                f"{self.action_horizon}: something of the chunk must be left to predict"
+            )
+        if self.rtc_delay_distribution not in ("exponential", "uniform"):
+            raise ValueError(f"rtc_delay_distribution {self.rtc_delay_distribution!r}: exponential or uniform")
+        if not self.rtc_delay_temperature > 0:
+            raise ValueError(f"rtc_delay_temperature {self.rtc_delay_temperature} must be > 0")
         if self.pytorch_compile_mode is not None:
             assert self.pytorch_compile_mode in [
                 "default",

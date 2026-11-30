@@ -1006,6 +1006,23 @@ _CONFIGS = [
         wandb_enabled=False,
     ),
     TrainConfig(
+        # pi05_mme_debug with training-time real-time chunking (models/rtc.py): prefixes of up to 4
+        # of the chunk's 50 actions (0.2 s at mme's 20 Hz). The same plumbing check, for a policy
+        # that continues the actions the robot is committed to (`Policy.infer`'s `action_prefix`).
+        # A real task sets `rtc_max_delay` on its own config's model; a base checkpoint trained
+        # without it (pi05_base) loads as it is.
+        name="pi05_mme_rtc_debug",
+        model=pi0_config.Pi0Config(
+            pi05=True, paligemma_variant="dummy", action_expert_variant="dummy", rtc_max_delay=4
+        ),
+        data=LeRobotMmeDataConfig(repo_id="mme/fake_gello"),
+        batch_size=2,
+        num_train_steps=20,
+        exp_name="fake_gello",
+        overwrite=True,
+        wandb_enabled=False,
+    ),
+    TrainConfig(
         # pi0.5 LoRA from pi05_base, as openpi's pi0 low-memory fine-tunes (openpi ships no pi0.5
         # LoRA config). On the fake-rig demos: the real size's memory, speed and serving, not a
         # policy. A real task copies this with its own name and repo_id.
